@@ -38,7 +38,6 @@
 #include "libavutil/mem.h"
 #include "libavutil/parseutils.h"
 #include "libavutil/pixdesc.h"
-#include "libavutil/thread.h"
 #include "libavutil/version.h"
 
 #include "libavcodec/avcodec.h"
@@ -1135,25 +1134,15 @@ static void log_callback_report(void *ptr, int level, const char *fmt, va_list v
     va_list vl2;
     char line[1024];
     static int print_prefix = 1;
-    static AVMutex report_mutex = AV_MUTEX_INITIALIZER;
-    int report_level = level >= 0 ? level & 0xff : level;
 
     va_copy(vl2, vl);
     av_log_default_callback(ptr, level, fmt, vl);
-    /* print_prefix says whether the last message WRITTEN TO THE REPORT ended
-     * its line. It is shared by every thread that logs, so it is read and
-     * updated under a lock together with the write it describes, and a
-     * message the report level filters out must not touch it: otherwise an
-     * unwritten message without a trailing newline makes the next written
-     * line lose its "[name @ address] " prefix. */
-    if (report_file_level >= report_level) {
-        ff_mutex_lock(&report_mutex);
-        av_log_format_line(ptr, level, fmt, vl2, line, sizeof(line), &print_prefix);
+    av_log_format_line(ptr, level, fmt, vl2, line, sizeof(line), &print_prefix);
+    va_end(vl2);
+    if (report_file_level >= level) {
         fputs(line, report_file);
         fflush(report_file);
-        ff_mutex_unlock(&report_mutex);
     }
-    va_end(vl2);
 }
 
 int init_report(const char *env, FILE **file)
