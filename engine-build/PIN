@@ -1,0 +1,15 @@
+# What this branch builds. One KEY=value per line, read by build.sh.
+# Upstream commit the branch is cut from, and how upstream's version.sh names it.
+UPSTREAM_COMMIT=43dbc011fa523bbfe194f26455a44a1070c0f8c7
+UPSTREAM_DESCRIBE=N-122487-g43dbc011fa
+# Committer time of UPSTREAM_COMMIT, seconds: every embedded timestamp uses it.
+SOURCE_DATE_EPOCH=1768821707
+# Bump when a patch is added on top of UPSTREAM_COMMIT; it is the version suffix.
+PATCH_LEVEL=engine1
+# Dependencies, by commit.
+ZLIB_URL=https://github.com/madler/zlib.git
+ZLIB_COMMIT=51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+DAV1D_URL=https://code.videolan.org/videolan/dav1d.git
+DAV1D_COMMIT=6c7bee685677fd997a431302be4fea8ea4017606
+NVHEADERS_URL=https://github.com/FFmpeg/nv-codec-headers.git
+NVHEADERS_COMMIT=7c8e7fc751f803c672b42c37d9199c8a4f98b327

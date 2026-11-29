@@ -1,0 +1,90 @@
+#!/bin/sh
+# Builds this branch for 64-bit Windows inside the container of ./Dockerfile.
+#
+#   docker build -t engine-build engine-build
+#   docker run --rm -v "$PWD":/src:ro -v "$PWD/../out":/out engine-build [workdir]
+#
+# /src is this repository (read only), /out receives the result. The optional
+# argument is the directory the tree is built in; two builds in two different
+# directories must produce the same SHA256SUMS, and the workflow checks that.
+set -eu
+
+WORK=${1:-/work/a}
+PREFIX=/opt/engine
+DEPS=/opt/deps
+HOST=x86_64-w64-mingw32
+JOBS=$(nproc)
+
+. /engine-build/PIN
+export SOURCE_DATE_EPOCH
+export TZ=UTC LC_ALL=C.UTF-8
+umask 022
+
+fetch() { # url commit dir
+    mkdir -p "$3" && cd "$3"
+    git init -q
+    git remote add origin "$1"
+    git fetch -q --depth 1 origin "$2"
+    git checkout -q FETCH_HEAD
+    test "$(git rev-parse HEAD)" = "$2"
+}
+
+# --- dependencies, always in the same place, static, linked into the DLLs
+fetch "$ZLIB_URL" "$ZLIB_COMMIT" /opt/build/zlib
+make -s -j"$JOBS" -f win32/Makefile.gcc PREFIX=$HOST- libz.a
+make -s -f win32/Makefile.gcc PREFIX=$HOST- install \
+     BINARY_PATH=$DEPS/bin INCLUDE_PATH=$DEPS/include LIBRARY_PATH=$DEPS/lib
+
+fetch "$DAV1D_URL" "$DAV1D_COMMIT" /opt/build/dav1d
+meson setup build --cross-file package/crossfiles/$HOST.meson \
+      --buildtype release --default-library static --prefix $DEPS --libdir lib \
+      -Denable_tools=false -Denable_tests=false >/dev/null
+ninja -C build -j "$JOBS" install >/dev/null
+
+fetch "$NVHEADERS_URL" "$NVHEADERS_COMMIT" /opt/build/nv-codec-headers
+make -s install PREFIX=$DEPS
+
+# --- ffmpeg, in tree, so every recorded file name is relative
+mkdir -p "$WORK"
+cp -a /src "$WORK/ffmpeg"
+cd "$WORK/ffmpeg"
+rm -rf .git
+
+CONFIGURE="--prefix=$PREFIX --arch=x86_64 --target-os=mingw32 --cross-prefix=$HOST-  --pkg-config=pkg-config --pkg-config-flags=--static  --enable-shared --disable-static --disable-debug --disable-doc --disable-ffplay  --disable-autodetect --enable-zlib --enable-libdav1d  --enable-ffnvcodec --enable-nvenc --enable-d3d11va  --disable-pthreads --enable-w32threads  --extra-version=$PATCH_LEVEL  --extra-cflags=-I$DEPS/include"
+
+# version.sh would ask git; the tree has none here, so name the revision.
+export revision="$UPSTREAM_DESCRIBE"
+export PKG_CONFIG_LIBDIR=$DEPS/lib/pkgconfig
+
+# shellcheck disable=SC2086
+./configure $CONFIGURE     --extra-ldflags="-L$DEPS/lib -static-libgcc -Wl,--no-insert-timestamp"     || { tail -40 ffbuild/config.log; exit 1; }
+
+# This recipe is the LGPL configuration. A GPL part switched on by accident
+# changes what may be linked against the result, so it stops the build.
+grep -q '^#define FFMPEG_LICENSE "LGPL version 2.1 or later"' config.h     || { echo "the configured license is not LGPL 2.1+"; grep FFMPEG_LICENSE config.h; exit 1; }
+
+make -s -j"$JOBS"
+make -s install
+
+# --- the result
+rm -rf /out/dist && mkdir -p /out/dist
+cp -a $PREFIX/. /out/dist/
+cp COPYING.LGPLv2.1 COPYING.LGPLv3 COPYING.GPLv2 COPYING.GPLv3 LICENSE.md /out/dist/
+{
+    echo "upstream_commit=$UPSTREAM_COMMIT"
+    echo "version=$UPSTREAM_DESCRIBE-$PATCH_LEVEL"
+    echo "source_date_epoch=$SOURCE_DATE_EPOCH"
+    echo "zlib=$ZLIB_COMMIT"
+    echo "dav1d=$DAV1D_COMMIT"
+    echo "nv_codec_headers=$NVHEADERS_COMMIT"
+    echo "license=$(sed -n 's/^#define FFMPEG_LICENSE "\(.*\)"/\1/p' config.h)"
+    echo "configure=$(sed -n 's/^#define FFMPEG_CONFIGURATION "\(.*\)"/\1/p' config.h)"
+    echo "cc=$($HOST-gcc --version | head -1)"
+    echo "ld=$($HOST-ld --version | head -1)"
+    echo "nasm=$(nasm -v)"
+    echo "packages:"
+    dpkg-query -W -f '  ${Package} ${Version}\n' | sort
+} > /out/dist/BUILDINFO.txt
+cd /out/dist
+find . -type f ! -name SHA256SUMS | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+echo "built $(wc -l < SHA256SUMS) files; ffmpeg.exe $(sha256sum bin/ffmpeg.exe | cut -c1-16)"

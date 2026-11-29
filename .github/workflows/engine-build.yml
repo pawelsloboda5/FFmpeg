@@ -1,0 +1,55 @@
+name: engine-build
+
+# Builds the branch twice, in two directories on two machines, and fails unless
+# both builds are byte-identical. The recipe is engine-build/.
+on:
+  push:
+    branches: ['engine/**']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: a
+            workdir: /work/a
+          - variant: b
+            workdir: /somewhere/else/entirely/b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the toolchain image
+        run: docker build -t engine-build engine-build
+      - name: Build
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          docker run --rm -v "$PWD":/src:ro -v "$RUNNER_TEMP/out":/out engine-build "${{ matrix.workdir }}"
+          cat "$RUNNER_TEMP/out/dist/BUILDINFO.txt" | head -12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-${{ matrix.variant }}
+          path: ${{ runner.temp }}/out/dist
+          if-no-files-found: error
+          retention-days: 30
+
+  reproducible:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Both builds are byte-identical
+        run: |
+          wc -l engine-a/SHA256SUMS engine-b/SHA256SUMS
+          (cd engine-a && sha256sum -c --quiet SHA256SUMS)
+          (cd engine-b && sha256sum -c --quiet SHA256SUMS)
+          diff engine-a/SHA256SUMS engine-b/SHA256SUMS
+          diff engine-a/BUILDINFO.txt engine-b/BUILDINFO.txt
+          echo "reproducible: $(sha256sum < engine-a/SHA256SUMS | cut -d' ' -f1)"
+          grep -E 'bin/(ffmpeg|ffprobe)\.exe|avcodec-|avformat-' engine-a/SHA256SUMS
