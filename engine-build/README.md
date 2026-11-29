@@ -20,6 +20,9 @@ from upstream `master`, so it can be sent upstream as it stands.
   nonfree part, and stops if `configure` reports anything else.
 - External parts, each by commit in `PIN`: zlib, dav1d (AV1 decoding), the NVENC
   headers.
+- zlib and dav1d are linked statically into the DLLs. Their licence texts, and a
+  `NOTICE.txt` naming every third-party part, are written to `third-party/` in
+  the result and belong with any copy of the binaries.
 - Toolchain: mingw-w64 GCC from Debian, in a container. The base image is pinned
   by digest and the packages by a dated snapshot of the Debian archive
   (`Dockerfile`).

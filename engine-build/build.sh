@@ -73,6 +73,26 @@ grep -q "\"$UPSTREAM_DESCRIBE-$PATCH_LEVEL\"" libavutil/ffversion.h     || { ech
 rm -rf /out/dist && mkdir -p /out/dist
 cp -a $PREFIX/. /out/dist/
 cp COPYING.LGPLv2.1 COPYING.LGPLv3 COPYING.GPLv2 COPYING.GPLv3 LICENSE.md /out/dist/
+# The DLLs carry statically linked third-party code; its notices travel with them.
+mkdir -p /out/dist/third-party
+cp /opt/build/zlib/LICENSE /out/dist/third-party/zlib-LICENSE.txt
+cp /opt/build/dav1d/COPYING /out/dist/third-party/dav1d-COPYING.txt
+sed -n '1,/\*\//p' /opt/build/nv-codec-headers/include/ffnvcodec/nvEncodeAPI.h > /out/dist/third-party/nv-codec-headers-NOTICE.txt
+for doc in /usr/share/doc/mingw-w64-common/copyright /usr/share/doc/gcc-mingw-w64-x86-64-win32/copyright /usr/share/doc/gcc-mingw-w64-base/copyright; do
+    if [ -f "$doc" ]; then cp "$doc" "/out/dist/third-party/$(basename "$(dirname "$doc")")-copyright.txt"; fi
+done
+{
+    echo "This build of FFmpeg ($UPSTREAM_DESCRIBE-$PATCH_LEVEL) is licensed under the LGPL version 2.1 or later;"
+    echo "see COPYING.LGPLv2.1 and LICENSE.md. Its exact source, the configure line and the build recipe are"
+    echo "the branch this file was built from; BUILDINFO.txt names the commit."
+    echo
+    echo "Statically linked into the libraries, each under its own licence in this folder:"
+    echo "  zlib $ZLIB_COMMIT (zlib licence)            zlib-LICENSE.txt"
+    echo "  dav1d $DAV1D_COMMIT (BSD 2-clause)          dav1d-COPYING.txt"
+    echo "  the mingw-w64 runtime and the GCC runtime library (with the GCC Runtime Library Exception)"
+    echo "Compiled against, not linked: nv-codec-headers $NVHEADERS_COMMIT (MIT)   nv-codec-headers-NOTICE.txt"
+} > /out/dist/third-party/NOTICE.txt
+[ -s /out/dist/third-party/nv-codec-headers-NOTICE.txt ] || { echo "no licence header found in nvEncodeAPI.h"; exit 1; }
 {
     echo "upstream_commit=$UPSTREAM_COMMIT"
     echo "version=$UPSTREAM_DESCRIBE-$PATCH_LEVEL"
