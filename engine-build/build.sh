@@ -52,8 +52,8 @@ rm -rf .git
 
 CONFIGURE="--prefix=$PREFIX --arch=x86_64 --target-os=mingw32 --cross-prefix=$HOST-  --pkg-config=pkg-config --pkg-config-flags=--static  --enable-shared --disable-static --disable-debug --disable-doc --disable-ffplay  --disable-autodetect --enable-zlib --enable-libdav1d  --enable-ffnvcodec --enable-nvenc --enable-d3d11va  --disable-pthreads --enable-w32threads  --extra-version=$PATCH_LEVEL  --extra-cflags=-I$DEPS/include"
 
-# version.sh would ask git; the tree has none here, so name the revision.
-export revision="$UPSTREAM_DESCRIBE"
+# version.sh would ask git and the tree has none here, so the revision is named
+# to make below (the Makefile passes its own REVISION to version.sh).
 export PKG_CONFIG_LIBDIR=$DEPS/lib/pkgconfig
 
 # shellcheck disable=SC2086
@@ -63,8 +63,11 @@ export PKG_CONFIG_LIBDIR=$DEPS/lib/pkgconfig
 # changes what may be linked against the result, so it stops the build.
 grep -q '^#define FFMPEG_LICENSE "LGPL version 2.1 or later"' config.h     || { echo "the configured license is not LGPL 2.1+"; grep FFMPEG_LICENSE config.h; exit 1; }
 
-make -s -j"$JOBS"
-make -s install
+make -s -j"$JOBS" REVISION="$UPSTREAM_DESCRIBE"
+make -s install REVISION="$UPSTREAM_DESCRIBE"
+
+# The binaries must say which commit and patch level they are.
+grep -q "\"$UPSTREAM_DESCRIBE-$PATCH_LEVEL\"" libavutil/ffversion.h     || { echo "the version string is not $UPSTREAM_DESCRIBE-$PATCH_LEVEL"; cat libavutil/ffversion.h; exit 1; }
 
 # --- the result
 rm -rf /out/dist && mkdir -p /out/dist
